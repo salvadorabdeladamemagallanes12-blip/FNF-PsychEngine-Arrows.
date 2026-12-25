@@ -1,0 +1,166 @@
+name: APK con flechas
+on:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: MaysLastPlays-Ports/FNF-PsychEngine
+          ref: 6281f9dc434a5fc9fb4921501863279fb10e694d
+      - name: Agregar la opcion Arrows
+        run: |
+          cat > /tmp/patch.py <<'FIN'
+          def edit(path, old, new):
+              s = open(path, encoding='utf-8').read().replace('\r\n', '\n')
+              assert s.count(old) == 1, (path, old, s.count(old))
+              open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          C = 'source/android/AndroidControls.hx'
+          edit(C, "\t\t\tcase KEYBOARD:// nothing\n", "\t\t\tcase KEYBOARD:// nothing\n\t\t\tcase ARROWS:\n\t\t\t\thbox = new FlxHitbox(0.75, ClientPrefs.globalAntialiasing, true);\n\t\t\t\tadd(hbox);\n")
+          edit(C, "\t\t\t\tKEYBOARD;\n\t\t\tdefault:", "\t\t\t\tKEYBOARD;\n\t\t\tcase 6:\n\t\t\t\tARROWS;\n\t\t\tdefault:")
+          edit(C, "\tKEYBOARD;\n}", "\tKEYBOARD;\n\tARROWS;\n}")
+
+          H = 'source/android/FlxHitbox.hx'
+          edit(H, "?antialiasingAlt:Bool = true) {", "?antialiasingAlt:Bool = true, ?arrows:Bool = false) {")
+          edit(H, "\t\thitbox = new FlxSpriteGroup();\n", """\t\thitbox = new FlxSpriteGroup();
+          \t\tif (arrows) {
+          \t\t\t// zonas invisibles encima de cada flecha
+          \t\t\thitbox.add(add(buttonLeft = zona(280)));
+          \t\t\thitbox.add(add(buttonDown = zona(520)));
+          \t\t\thitbox.add(add(buttonUp = zona(760)));
+          \t\t\thitbox.add(add(buttonRight = zona(1000)));
+          \t\t\treturn;
+          \t\t}
+          """)
+          edit(H, "\tpublic function createhitbox(", """\tfunction zona(centro:Float):FlxButton {
+          \t\tvar button = new FlxButton(centro - 120, 460);
+          \t\tbutton.makeGraphic(240, 260, flixel.util.FlxColor.TRANSPARENT);
+          \t\treturn button;
+          \t}
+
+          \tpublic function createhitbox(""")
+
+          M = 'source/MusicBeatState.hx'
+          edit(M, "\t\t\tcase DUO:\n\t\t\t\tcontrols.setVirtualPadNOTES", "\t\t\tcase ARROWS:\n\t\t\t\tcontrols.setHitBox(androidc.hbox);\n\t\t\tcase DUO:\n\t\t\t\tcontrols.setVirtualPadNOTES")
+
+          A = 'source/android/AndroidControlsMenu.hx'
+          edit(A, "'Hitbox','Keyboard'];", "'Hitbox','Keyboard','Arrows'];\n\tvar arrowsPreview:FlxSpriteGroup;")
+          edit(A, "import flixel.FlxSprite;\n", "import flixel.FlxSprite;\nimport flixel.group.FlxSpriteGroup;\n")
+          edit(A, "\t\tinputvari = new PsychAlphabet", """\t\tarrowsPreview = new FlxSpriteGroup();
+          \t\tvar centros = [280, 520, 760, 1000];
+          \t\tfor (i in 0...4) {
+          \t\t\tvar flecha = new StrumNote(0, 0, i, 1);
+          \t\t\tflecha.setGraphicSize(Std.int(flecha.width * 1.2));
+          \t\t\tflecha.updateHitbox();
+          \t\t\tflecha.playAnim('static');
+          \t\t\tarrowsPreview.add(flecha);
+          \t\t\tflecha.setPosition(centros[i] - flecha.width / 2, 545);
+          \t\t}
+          \t\tadd(arrowsPreview);
+
+          \t\tinputvari = new PsychAlphabet""")
+          edit(A, "\t\t\t\tcase 'Keyboard':\n", "\t\t\t\tcase 'Arrows':\n\t\t\t\t\tremove(vpad);\n\t\t\t\t\tvpad.alpha = 0;\n\t\t\t\tcase 'Keyboard':\n")
+          edit(A, '\t\tif (daChoice != "Hitbox")', '\t\tarrowsPreview.visible = daChoice == "Arrows";\n\n\t\tif (daChoice != "Hitbox")')
+
+          P = 'source/PlayState.hx'
+          edit(P, "\t\tstrumLine = new FlxSprite(ClientPrefs.middleScroll", """\t\t#if android
+          \t\tmodoFlechas = new android.AndroidControls.Config().getcontrolmode() == 6;
+          \t\tif (modoFlechas) {
+          \t\t\tantesDown = ClientPrefs.downScroll;
+          \t\t\tantesMiddle = ClientPrefs.middleScroll;
+          \t\t\tClientPrefs.downScroll = true;
+          \t\t\tClientPrefs.middleScroll = false;
+          \t\t}
+          \t\t#end
+
+          \t\tstrumLine = new FlxSprite(ClientPrefs.middleScroll""")
+          edit(P, "\t\t\tbabyArrow.postAddedToGroup();\n", """\t\t\tbabyArrow.postAddedToGroup();
+
+          \t\t\tif (modoFlechas) {
+          \t\t\t\tvar k:Float = player == 1 ? 1.2 : 0.5;
+          \t\t\t\tbabyArrow.scale.x *= k;
+          \t\t\t\tbabyArrow.scale.y *= k;
+          \t\t\t\tbabyArrow.updateHitbox();
+          \t\t\t\tbabyArrow.playAnim('static');
+          \t\t\t\tif (player == 1)
+          \t\t\t\t\tbabyArrow.setPosition(280 + 240 * i - babyArrow.width / 2, 545);
+          \t\t\t\telse
+          \t\t\t\t\tbabyArrow.setPosition(20 + 60 * i, 20);
+          \t\t\t}
+          """)
+          edit(P, "\tprivate function generateStaticArrows(", """\tvar modoFlechas:Bool = false;
+          \tvar antesDown:Bool = false;
+          \tvar antesMiddle:Bool = false;
+
+          \tfunction ajustarNotas():Void
+          \t{
+          \t\tfor (n in unspawnNotes) {
+          \t\t\tvar k:Float = n.mustPress ? 1.2 : 0.5;
+          \t\t\tn.scale.x *= k;
+          \t\t\tif (!n.isSustainNote) n.scale.y *= k;
+          \t\t\tn.updateHitbox();
+          \t\t\tif (n.isSustainNote) n.offsetX *= k;
+          \t\t\tif (!n.mustPress) {
+          \t\t\t\tn.copyAlpha = false;
+          \t\t\t\tn.alpha = 0;
+          \t\t\t}
+          \t\t}
+          \t}
+
+          \tprivate function generateStaticArrows(""")
+          edit(P, "generateSong(SONG.song);", "generateSong(SONG.song);\n\t\tif (modoFlechas) ajustarNotas();")
+          edit(P, "override function destroy() {", """override function destroy() {
+          \t\tif (modoFlechas) {
+          \t\t\tClientPrefs.downScroll = antesDown;
+          \t\t\tClientPrefs.middleScroll = antesMiddle;
+          \t\t}
+          """)
+          print('OK')
+          FIN
+          python3 /tmp/patch.py
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r15c
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 11
+      - uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: 4.2.0
+      - name: Librerias
+        run: |
+          haxelib setup ~/haxelib
+          haxelib --quiet install hxcpp 4.2.1
+          haxelib --quiet install lime 7.9.0
+          haxelib --quiet install openfl 9.1.0
+          haxelib --never --quiet install flixel 4.11.0
+          haxelib --never --quiet install flixel-addons 2.11.0
+          haxelib --never --quiet install flixel-ui 2.4.0
+          haxelib --never --quiet install flixel-tools 1.5.1
+          haxelib --quiet install tjson 1.4.0
+          haxelib --quiet install hxjsonast 1.1.0
+          haxelib --quiet install hscript 2.4.0
+          haxelib --always git hxCodec https://github.com/SPLCoding/hxCodec-but-it-works-xd.git
+          haxelib --always git linc_luajit https://github.com/Sirox228/linc_luajit
+          haxelib --always git extension-androidtools https://github.com/MaysLastPlay77/extension-androidtools
+          haxelib --quiet install hxcpp-debug-server
+          haxelib set lime 7.9.0
+          haxelib set openfl 9.1.0
+          haxelib set flixel 4.11.0
+          haxelib set flixel-addons 2.11.0
+          haxelib set hxcpp 4.2.1
+      - name: Compilar
+        run: |
+          haxelib run lime config ANDROID_SDK $ANDROID_HOME
+          haxelib run lime config ANDROID_NDK_ROOT ${{ steps.ndk.outputs.ndk-path }}
+          haxelib run lime config JAVA_HOME $JAVA_HOME
+          haxelib run lime config ANDROID_SETUP true
+          haxelib run lime build android -D NO_PRECOMPILED_HEADERS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-flechas
+          path: export/release/android/bin/app/build/outputs/apk/debug
